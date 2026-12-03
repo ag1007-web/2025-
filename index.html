@@ -22,7 +22,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <style>
-    body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body { font-family: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
     .custom-scrollbar::-webkit-scrollbar { height: 8px; }
     .custom-scrollbar::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
     .custom-checkbox:checked { background-color: #4f46e5; border-color: #4f46e5; }
@@ -35,16 +35,46 @@
   <script type="text/babel">
     const { useState, useMemo, useRef, useEffect } = React;
 
-    const PROJECTS = ["B1F整改", "IWKA轉移", "仿單格式化", "處方藥電子仿單", "OTC變更"];
+    // 預設五大整改專案設定 (向下相容，並作為離線或未建表時的預設值)
+    const DEFAULT_PROJECTS = [
+      { name: 'B1F整改', columnKey: 'status_b1f', color: 'bg-blue-500', textColor: 'text-blue-600', lightBg: 'bg-blue-50', icon: 'fa-solid fa-gear', sortOrder: 1, isActive: true },
+      { name: 'IWKA轉移', columnKey: 'status_iwka', color: 'bg-amber-500', textColor: 'text-amber-600', lightBg: 'bg-amber-50', icon: 'fa-solid fa-rotate', sortOrder: 2, isActive: true },
+      { name: '仿單格式化', columnKey: 'status_format', color: 'bg-violet-500', textColor: 'text-violet-600', lightBg: 'bg-violet-50', icon: 'fa-solid fa-file-lines', sortOrder: 3, isActive: true },
+      { name: '處方藥電子仿單', columnKey: 'status_qrcode', color: 'bg-emerald-500', textColor: 'text-emerald-600', lightBg: 'bg-emerald-50', icon: 'fa-solid fa-qrcode', sortOrder: 4, isActive: true },
+      { name: 'OTC變更', columnKey: 'status_otc', color: 'bg-rose-500', textColor: 'text-rose-600', lightBg: 'bg-rose-50', icon: 'fa-solid fa-shield-halved', sortOrder: 5, isActive: true }
+    ];
 
-    const PROJECT_CONFIG = {
-      'B1F整改': { color: 'bg-blue-500', textColor: 'text-blue-600', lightBg: 'bg-blue-50', icon: 'fa-solid fa-gear' },
-      'IWKA轉移': { color: 'bg-amber-500', textColor: 'text-amber-600', lightBg: 'bg-amber-50', icon: 'fa-solid fa-rotate' },
-      '仿單格式化': { color: 'bg-violet-500', textColor: 'text-violet-600', lightBg: 'bg-violet-50', icon: 'fa-solid fa-file-lines' },
-      '處方藥電子仿單': { color: 'bg-emerald-500', textColor: 'text-emerald-600', lightBg: 'bg-emerald-50', icon: 'fa-solid fa-qrcode' },
-      'OTC變更': { color: 'bg-rose-500', textColor: 'text-rose-600', lightBg: 'bg-rose-50', icon: 'fa-solid fa-shield-halved' }
-    };
+    // 新增專案可選配色主題
+    const COLOR_THEMES = [
+      { label: '青色', color: 'bg-cyan-500', textColor: 'text-cyan-600', lightBg: 'bg-cyan-50' },
+      { label: '藍色', color: 'bg-blue-500', textColor: 'text-blue-600', lightBg: 'bg-blue-50' },
+      { label: '靛藍', color: 'bg-indigo-500', textColor: 'text-indigo-600', lightBg: 'bg-indigo-50' },
+      { label: '紫色', color: 'bg-violet-500', textColor: 'text-violet-600', lightBg: 'bg-violet-50' },
+      { label: '湖綠', color: 'bg-teal-500', textColor: 'text-teal-600', lightBg: 'bg-teal-50' },
+      { label: '翠綠', color: 'bg-emerald-500', textColor: 'text-emerald-600', lightBg: 'bg-emerald-50' },
+      { label: '琥珀', color: 'bg-amber-500', textColor: 'text-amber-600', lightBg: 'bg-amber-50' },
+      { label: '橘色', color: 'bg-orange-500', textColor: 'text-orange-600', lightBg: 'bg-orange-50' },
+      { label: '玫紅', color: 'bg-rose-500', textColor: 'text-rose-600', lightBg: 'bg-rose-50' },
+      { label: '粉紅', color: 'bg-pink-500', textColor: 'text-pink-600', lightBg: 'bg-pink-50' }
+    ];
 
+    // 新增專案可選圖示
+    const ICON_OPTIONS = [
+      'fa-solid fa-rocket',
+      'fa-solid fa-gear',
+      'fa-solid fa-rotate',
+      'fa-solid fa-file-lines',
+      'fa-solid fa-qrcode',
+      'fa-solid fa-shield-halved',
+      'fa-solid fa-box-open',
+      'fa-solid fa-flask',
+      'fa-solid fa-tags',
+      'fa-solid fa-flag',
+      'fa-solid fa-layer-group',
+      'fa-solid fa-star'
+    ];
+
+    // 狀態設定與循環順序
     const STATUS_CONFIG = {
       'na': { label: '無須執行', color: 'bg-gray-100 text-gray-500 border-gray-200', activeColor: 'hover:bg-gray-200', icon: null },
       'pending': { label: '待改版', color: 'bg-yellow-50 text-yellow-700 border-yellow-200', activeColor: 'hover:bg-yellow-100', icon: 'fa-regular fa-circle' },
@@ -67,14 +97,31 @@
     
     const DEFAULT_NEW_ITEM = {
       pCode: '', pName: '', sCode: '', sName: '', mCode: '', mName: '', dueDate: '', memo: '',
-      projects: { 'B1F整改': false, 'IWKA轉移': false, '仿單格式化': false, '處方藥電子仿單': false, 'OTC變更': false }
+      projects: {}
     };
 
     function App() {
+      // 動態專案清單狀態
+      const [projectConfigs, setProjectConfigs] = useState(DEFAULT_PROJECTS);
+      const [showProjectModal, setShowProjectModal] = useState(false);
+      const [newProjForm, setNewProjForm] = useState({
+        name: '',
+        themeIndex: 0,
+        icon: 'fa-solid fa-rocket'
+      });
+
+      const activeProjects = useMemo(() => {
+        return [...projectConfigs]
+          .filter(p => p.isActive !== false)
+          .sort((a, b) => (a.sortOrder ?? 100) - (b.sortOrder ?? 100));
+      }, [projectConfigs]);
+
+      // 產品與物料狀態
       const [products, setProducts] = useState(INITIAL_PRODUCTS);
       const [materials, setMaterials] = useState(INITIAL_MATERIALS);
       const [searchTerm, setSearchTerm] = useState('');
       
+      // 最近操作紀錄
       const [recentLogs, setRecentLogs] = useState(() => {
         try {
           return JSON.parse(localStorage.getItem('bom_recent_logs')) || [];
@@ -83,8 +130,11 @@
         }
       });
 
+      // 篩選、編輯模式與介面狀態
       const [activeProjectFilter, setActiveProjectFilter] = useState(null);
       const [isEditMode, setIsEditMode] = useState(false);
+      const [showPasswordModal, setShowPasswordModal] = useState(false);
+      const [passwordInput, setPasswordInput] = useState('');
 
       const [expandedProducts, setExpandedProducts] = useState([]); 
       const [expandedSpecs, setExpandedSpecs] = useState([]); 
@@ -92,20 +142,31 @@
       const [isLoading, setIsLoading] = useState(false);
       const [isSdkLoaded, setIsSdkLoaded] = useState(false);
       
+      // 新增物料視窗狀態
       const [showAddModal, setShowAddModal] = useState(false);
       const [newItem, setNewItem] = useState(DEFAULT_NEW_ITEM);
       
+      // Supabase 連線設定狀態
       const [supabaseUrl, setSupabaseUrl] = useState(() => {
-        return localStorage.getItem('supabase_url') || DEFAULT_SUPABASE_URL;
+        try {
+          return localStorage.getItem('supabase_url') || DEFAULT_SUPABASE_URL;
+        } catch {
+          return DEFAULT_SUPABASE_URL;
+        }
       });
       const [supabaseKey, setSupabaseKey] = useState(() => {
-        return localStorage.getItem('supabase_key') || DEFAULT_SUPABASE_ANON_KEY;
+        try {
+          return localStorage.getItem('supabase_key') || DEFAULT_SUPABASE_ANON_KEY;
+        } catch {
+          return DEFAULT_SUPABASE_ANON_KEY;
+        }
       });
       const [showSettings, setShowSettings] = useState(false);
       const [isDbConnected, setIsDbConnected] = useState(false);
       
       const fileInputRef = useRef(null);
 
+      // 偵測 Supabase SDK 是否載入完成
       useEffect(() => {
         if (window.supabase) {
           setIsSdkLoaded(true);
@@ -120,6 +181,7 @@
         return () => clearInterval(interval);
       }, []);
 
+      // 建立 Supabase 客戶端實例
       const supabase = useMemo(() => {
         const urlToUse = supabaseUrl || DEFAULT_SUPABASE_URL;
         const keyToUse = supabaseKey || DEFAULT_SUPABASE_ANON_KEY;
@@ -133,11 +195,13 @@
         }
       }, [isSdkLoaded, supabaseUrl, supabaseKey]);
 
+      // 顯示系統提示訊息
       const showToast = (message, type = 'success') => {
         setToastMessage({ message, type });
         setTimeout(() => setToastMessage(null), 3000);
       };
 
+      // 從 Supabase 讀取專案設定與所有 BOM 資料
       const fetchSupabaseData = async () => {
         if (!supabase) {
           setIsDbConnected(false);
@@ -145,13 +209,44 @@
         }
         setIsLoading(true);
         try {
+          // 1. 先嘗試讀取動態專案設定表 (若尚未執行 SQL 升級，自動沿用預設 5 個專案)
+          let loadedProjects = DEFAULT_PROJECTS;
+          const { data: projData, error: projError } = await supabase
+            .from('project_configs')
+            .select('*')
+            .order('sort_order', { ascending: true });
+
+          if (!projError && Array.isArray(projData) && projData.length > 0) {
+            loadedProjects = projData.map(row => ({
+              id: row.id,
+              name: row.name,
+              columnKey: row.column_key || null,
+              color: row.color || 'bg-cyan-500',
+              textColor: row.text_color || 'text-cyan-600',
+              lightBg: row.light_bg || 'bg-cyan-50',
+              icon: row.icon || 'fa-solid fa-folder-open',
+              sortOrder: row.sort_order ?? 100,
+              isActive: row.is_active !== false
+            }));
+            setProjectConfigs(loadedProjects);
+          }
+
+          // 2. 讀取 BOM 物料資料
           const { data, error } = await supabase.from('bom_items').select('*');
           if (error) throw error;
 
           const newProducts = [];
           const newMaterials = {};
 
-          data.forEach(row => {
+          const mergeStatus = (current, incoming) => {
+            if (!incoming || incoming === 'na') return current || 'na';
+            if (!current || current === 'na') return incoming;
+            const idx1 = STATUS_SEQUENCE.indexOf(current);
+            const idx2 = STATUS_SEQUENCE.indexOf(incoming);
+            return idx1 > idx2 ? current : incoming;
+          };
+
+          (data || []).forEach(row => {
             const pCode = row.product_code_3 || '未分類';
             const pName = row.product_name || '';
             const sCode = row.spec_code_5 || '未分類';
@@ -160,6 +255,7 @@
             const mName = row.material_name || '';
             const dueDate = row.due_date || '';
             const memo = row.memo || '';
+            const rowExtra = (row.extra_projects && typeof row.extra_projects === 'object') ? row.extra_projects : {};
 
             if (!mCode) return;
 
@@ -180,33 +276,29 @@
             }
 
             if (!newMaterials[mCode]) {
+              const projStatusMap = {};
+              loadedProjects.forEach(proj => {
+                projStatusMap[proj.name] = proj.columnKey
+                  ? (row[proj.columnKey] || 'na')
+                  : (rowExtra[proj.name] || 'na');
+              });
+              // 保留 extra_projects 中可能存在的其他歷史鍵值
+              Object.keys(rowExtra).forEach(k => {
+                if (!(k in projStatusMap)) projStatusMap[k] = rowExtra[k] || 'na';
+              });
+
               newMaterials[mCode] = {
                 id: mCode, name: mName, dueDate: dueDate, memo: memo,
-                projects: {
-                  'B1F整改': row.status_b1f || 'na',
-                  'IWKA轉移': row.status_iwka || 'na',
-                  '仿單格式化': row.status_format || 'na',
-                  '處方藥電子仿單': row.status_qrcode || 'na',
-                  'OTC變更': row.status_otc || 'na'
-                }
+                projects: projStatusMap
               };
             } else {
               newMaterials[mCode].dueDate = dueDate || newMaterials[mCode].dueDate;
               newMaterials[mCode].memo = memo || newMaterials[mCode].memo;
               
-              const mergeStatus = (current, incoming) => {
-                if (!incoming || incoming === 'na') return current || 'na';
-                if (!current || current === 'na') return incoming;
-                const idx1 = STATUS_SEQUENCE.indexOf(current);
-                const idx2 = STATUS_SEQUENCE.indexOf(incoming);
-                return idx1 > idx2 ? current : incoming;
-              };
-
-              newMaterials[mCode].projects['B1F整改'] = mergeStatus(newMaterials[mCode].projects['B1F整改'], row.status_b1f);
-              newMaterials[mCode].projects['IWKA轉移'] = mergeStatus(newMaterials[mCode].projects['IWKA轉移'], row.status_iwka);
-              newMaterials[mCode].projects['仿單格式化'] = mergeStatus(newMaterials[mCode].projects['仿單格式化'], row.status_format);
-              newMaterials[mCode].projects['處方藥電子仿單'] = mergeStatus(newMaterials[mCode].projects['處方藥電子仿單'], row.status_qrcode);
-              newMaterials[mCode].projects['OTC變更'] = mergeStatus(newMaterials[mCode].projects['OTC變更'], row.status_otc);
+              loadedProjects.forEach(proj => {
+                const incoming = proj.columnKey ? row[proj.columnKey] : rowExtra[proj.name];
+                newMaterials[mCode].projects[proj.name] = mergeStatus(newMaterials[mCode].projects[proj.name], incoming);
+              });
             }
           });
 
@@ -222,20 +314,125 @@
         }
       };
 
+      // 新增動態專案
+      const handleAddProject = async (e) => {
+        e.preventDefault();
+        const trimmedName = newProjForm.name.trim();
+        if (!trimmedName) {
+          showToast("請輸入新專案名稱！", "error");
+          return;
+        }
+        if (projectConfigs.some(p => p.name === trimmedName)) {
+          showToast(`專案「${trimmedName}」已存在！`, "error");
+          return;
+        }
+
+        const theme = COLOR_THEMES[newProjForm.themeIndex] || COLOR_THEMES[0];
+        const nextSort = projectConfigs.reduce((max, p) => Math.max(max, p.sortOrder || 0), 0) + 1;
+        const newProjObj = {
+          name: trimmedName,
+          columnKey: null,
+          color: theme.color,
+          textColor: theme.textColor,
+          lightBg: theme.lightBg,
+          icon: newProjForm.icon,
+          sortOrder: nextSort,
+          isActive: true
+        };
+
+        if (supabase) {
+          setIsLoading(true);
+          try {
+            const { data, error } = await supabase
+              .from('project_configs')
+              .insert([{
+                name: newProjObj.name,
+                column_key: null,
+                color: newProjObj.color,
+                text_color: newProjObj.textColor,
+                light_bg: newProjObj.lightBg,
+                icon: newProjObj.icon,
+                sort_order: newProjObj.sortOrder,
+                is_active: true
+              }])
+              .select()
+              .single();
+
+            if (error) throw error;
+            if (data && data.id) newProjObj.id = data.id;
+            showToast(`已新增專案「${trimmedName}」並同步至雲端！`);
+          } catch (err) {
+            console.error("新增專案失敗：", err);
+            showToast("雲端新增失敗（請確認已執行升級 SQL）：" + err.message, "error");
+            setIsLoading(false);
+            return;
+          } finally {
+            setIsLoading(false);
+          }
+        } else {
+          showToast(`已於本地新增專案「${trimmedName}」！`);
+        }
+
+        setProjectConfigs(prev => [...prev, newProjObj]);
+        setNewProjForm({ name: '', themeIndex: (newProjForm.themeIndex + 1) % COLOR_THEMES.length, icon: 'fa-solid fa-rocket' });
+      };
+
+      // 切換專案啟用 / 封存狀態
+      const handleToggleProjectActive = async (proj) => {
+        const nextActive = !proj.isActive;
+        if (!nextActive && activeProjects.length <= 1) {
+          showToast("系統至少需保留 1 個啟用中的專案！", "error");
+          return;
+        }
+
+        if (supabase) {
+          try {
+            const { error } = await supabase
+              .from('project_configs')
+              .update({ is_active: nextActive })
+              .eq('name', proj.name);
+            if (error) throw error;
+          } catch (err) {
+            console.error("更新專案狀態失敗：", err);
+            showToast("雲端更新失敗：" + err.message, "error");
+            return;
+          }
+        }
+
+        setProjectConfigs(prev => prev.map(p => p.name === proj.name ? { ...p, isActive: nextActive } : p));
+        if (!nextActive && activeProjectFilter === proj.name) {
+          setActiveProjectFilter(null);
+        }
+        showToast(nextActive ? `已恢復顯示專案「${proj.name}」` : `已封存隱藏專案「${proj.name}」`);
+      };
+
       useEffect(() => {
         if (supabase) fetchSupabaseData();
       }, [supabase]);
 
+      // 儲存 Supabase 連線設定
       const saveConnectionSettings = () => {
-        localStorage.setItem('supabase_url', supabaseUrl);
-        localStorage.setItem('supabase_key', supabaseKey);
+        try {
+          localStorage.setItem('supabase_url', supabaseUrl.trim());
+          localStorage.setItem('supabase_key', supabaseKey.trim());
+        } catch (e) {
+          console.error("儲存設定至本機失敗", e);
+        }
         setShowSettings(false);
         showToast("連線設定已更新，正在嘗試同步雲端...");
+        if (supabase) {
+          fetchSupabaseData();
+        }
       };
 
+      // 清除連線設定並切換回離線模式
       const clearConnectionSettings = () => {
-        localStorage.removeItem('supabase_url');
-        localStorage.removeItem('supabase_key');
+        try {
+          localStorage.removeItem('supabase_url');
+          localStorage.removeItem('supabase_key');
+        } catch (e) {
+          console.error("清除本機設定失敗", e);
+        }
         setSupabaseUrl('');
         setSupabaseKey('');
         setIsDbConnected(false);
@@ -245,6 +442,34 @@
         showToast("已清除連線設定，切換至離線展示模式");
       };
 
+      // 處理編輯模式密碼驗證
+      const handleUnlockSubmit = (e) => {
+        e.preventDefault();
+        if (passwordInput === "admin") {
+          setIsEditMode(true);
+          setShowPasswordModal(false);
+          setPasswordInput('');
+          showToast("已進入編輯模式");
+        } else {
+          showToast("密碼錯誤，僅能維持檢視模式", "error");
+          setPasswordInput('');
+        }
+      };
+
+      // 依料號前綴自動判斷材料名稱
+      const getAutoMaterialName = (code, rawName) => {
+        if (!code) return rawName;
+        const upperCode = String(code).toUpperCase();
+        if (upperCode.startsWith('PB')) return '支裝盒';
+        if (upperCode.startsWith('PT')) return '鋁管、積層管';
+        if (upperCode.startsWith('PI')) return '仿單';
+        if (upperCode.startsWith('PF4')) return 'PTP';
+        if (upperCode.startsWith('PF1')) return '套標';
+        if (upperCode.startsWith('PL')) return '標籤';
+        return rawName && rawName.trim() !== '' ? rawName : '未分類';
+      };
+
+      // 手動新增物料儲存
       const handleSaveNewItem = async () => {
         if (!newItem.mCode.trim()) {
           showToast("請輸入料號！", "error");
@@ -271,6 +496,27 @@
           return;
         }
 
+        // 組合既有欄位與動態 extra_projects JSONB 欄位
+        const projStatusMap = {};
+        const extraProjectsObj = {};
+        const legacyCols = {
+          status_b1f: 'na',
+          status_iwka: 'na',
+          status_format: 'na',
+          status_qrcode: 'na',
+          status_otc: 'na'
+        };
+
+        projectConfigs.forEach(proj => {
+          const st = newItem.projects[proj.name] ? 'pending' : 'na';
+          projStatusMap[proj.name] = st;
+          if (proj.columnKey) {
+            legacyCols[proj.columnKey] = st;
+          } else {
+            extraProjectsObj[proj.name] = st;
+          }
+        });
+
         const dbRow = {
           composite_key: `${pCode}_${sCode}_${mCode}`,
           product_code_3: pCode,
@@ -280,13 +526,14 @@
           material_name: mName,
           material_code: mCode,
           due_date: newItem.dueDate ? newItem.dueDate.replace(/-/g, '/') : '',
-          status_b1f: newItem.projects['B1F整改'] ? 'pending' : 'na',
-          status_iwka: newItem.projects['IWKA轉移'] ? 'pending' : 'na',
-          status_format: newItem.projects['仿單格式化'] ? 'pending' : 'na',
-          status_qrcode: newItem.projects['處方藥電子仿單'] ? 'pending' : 'na',
-          status_otc: newItem.projects['OTC變更'] ? 'pending' : 'na',
+          ...legacyCols,
           memo: newItem.memo.trim() || ''
         };
+
+        // 僅在有動態專案時寫入 extra_projects，相容尚未升級 SQL 的環境
+        if (Object.keys(extraProjectsObj).length > 0) {
+          dbRow.extra_projects = extraProjectsObj;
+        }
 
         if (supabase) {
           setIsLoading(true);
@@ -312,13 +559,7 @@
             name: mName,
             dueDate: dbRow.due_date,
             memo: dbRow.memo,
-            projects: {
-              'B1F整改': dbRow.status_b1f,
-              'IWKA轉移': dbRow.status_iwka,
-              '仿單格式化': dbRow.status_format,
-              '處方藥電子仿單': dbRow.status_qrcode,
-              'OTC變更': dbRow.status_otc
-            }
+            projects: projStatusMap
           }
         }));
 
@@ -346,8 +587,10 @@
         if (!expandedSpecs.includes(sCode)) setExpandedSpecs(prev => [...prev, sCode]);
       };
 
+      // 匯出 UTF-16LE TSV/CSV 報表 (動態支援所有啟用中專案)
       const exportCSV = () => {
-        const headers = "產品3碼\t產品名稱\t規格5碼\t規格名稱\t標示材料\t料號\t預計完成日\tB1F整改狀態\tIWKA轉移狀態\t仿單格式化狀態\t處方藥電子仿單狀態\tOTC變更狀態\t備註\r\n";
+        const dynamicHeaders = activeProjects.map(p => `${p.name}狀態`);
+        const headers = ["產品3碼", "產品名稱", "規格5碼", "規格名稱", "標示材料", "料號", "預計完成日", ...dynamicHeaders, "備註"].join('\t') + "\r\n";
         let csvRows = "";
         
         products.forEach(p => {
@@ -355,13 +598,10 @@
             s.materialIds.forEach(mId => {
               const m = materials[mId];
               if (!m) return;
+              const projStatuses = activeProjects.map(proj => STATUS_CONFIG[m.projects[proj.name] || 'na']?.label || '無須執行');
               const row = [
                 p.code, p.name, s.code, s.name, m.name, m.id, m.dueDate,
-                STATUS_CONFIG[m.projects['B1F整改'] || 'pending']?.label,
-                STATUS_CONFIG[m.projects['IWKA轉移'] || 'pending']?.label,
-                STATUS_CONFIG[m.projects['仿單格式化'] || 'pending']?.label,
-                STATUS_CONFIG[m.projects['處方藥電子仿單'] || 'pending']?.label,
-                STATUS_CONFIG[m.projects['OTC變更'] || 'pending']?.label,
+                ...projStatuses,
                 m.memo
               ];
               csvRows += row.join('\t') + "\r\n";
@@ -387,6 +627,7 @@
         showToast("資料匯出成功！");
       };
 
+      // 解析 CSV 狀態字串
       const parseStatus = (rawStr) => {
         const s = String(rawStr).toLowerCase().trim();
         if (s.includes('na') || s.includes('無須執行')) return 'na';
@@ -397,18 +638,7 @@
         return 'pending';
       };
 
-      const getAutoMaterialName = (code, rawName) => {
-        if (!code) return rawName;
-        const upperCode = String(code).toUpperCase();
-        if (upperCode.startsWith('PB')) return '支裝盒';
-        if (upperCode.startsWith('PT')) return '鋁管、積層管';
-        if (upperCode.startsWith('PI')) return '仿單';
-        if (upperCode.startsWith('PF4')) return 'PTP';
-        if (upperCode.startsWith('PF1')) return '套標';
-        if (upperCode.startsWith('PL')) return '標籤';
-        return rawName && rawName.trim() !== '' ? rawName : '未分類';
-      };
-
+      // 處理匯入的 CSV 文字 (支援依標題名稱動態對應新舊專案欄位)
       const processCSV = async (csvText) => {
         const lines = csvText.split(/\r?\n/).filter(line => line.trim() !== '');
         if (lines.length <= 1) {
@@ -428,6 +658,41 @@
           }
         });
 
+        const headerCols = headerLine.split(delimiter).map(h => h.replace(/^["']|["']$/g, '').trim());
+        const findColIdx = (keywords, fallbackIdx) => {
+          const idx = headerCols.findIndex(h => keywords.some(kw => h.includes(kw)));
+          return idx !== -1 ? idx : fallbackIdx;
+        };
+
+        const idxPCode = findColIdx(['產品3碼', '產品代碼'], 0);
+        const idxPName = findColIdx(['產品名稱'], 1);
+        const idxSCode = findColIdx(['規格5碼', '規格代碼'], 2);
+        const idxSName = findColIdx(['規格名稱'], 3);
+        const idxMName = findColIdx(['標示材料', '材料名稱'], 4);
+        const idxMCode = findColIdx(['料號'], 5);
+        const idxDueDate = findColIdx(['預計完成日', '完成日'], 6);
+        const idxMemo = findColIdx(['備註'], headerCols.length - 1 >= 12 ? headerCols.length - 1 : 12);
+
+        // 建立每個專案對應的 CSV 欄位索引 (優先以標題名稱比對)
+        const legacyFallbackIdx = {
+          'B1F整改': 7,
+          'IWKA轉移': 8,
+          '仿單格式化': 9,
+          '處方藥電子仿單': 10,
+          'OTC變更': 11
+        };
+        const projectColIdxMap = {};
+        projectConfigs.forEach(proj => {
+          const matchedIdx = headerCols.findIndex(h => h.includes(proj.name));
+          if (matchedIdx !== -1) {
+            projectColIdxMap[proj.name] = matchedIdx;
+          } else if (proj.name in legacyFallbackIdx) {
+            projectColIdxMap[proj.name] = legacyFallbackIdx[proj.name];
+          }
+        });
+
+        const hasDynamicProjects = projectConfigs.some(p => !p.columnKey);
+
         const dataLines = lines.slice(1);
         const newProducts = JSON.parse(JSON.stringify(products));
         const newMaterials = { ...materials };
@@ -436,9 +701,15 @@
 
         dataLines.forEach(line => {
           const row = line.split(delimiter).map(item => item.replace(/^["']|["']$/g, '').trim());
-          while (row.length < 13) row.push('');
           
-          let [pCode, pName, sCode, sName, rawMName, mCode, dueDate, b1f, iwka, leaf, qr, otc, memo] = row;
+          let pCode = row[idxPCode] || '';
+          let pName = row[idxPName] || '';
+          let sCode = row[idxSCode] || '';
+          let sName = row[idxSName] || '';
+          let rawMName = row[idxMName] || '';
+          let mCode = row[idxMCode] || '';
+          let dueDate = row[idxDueDate] || '';
+          let memo = row[idxMemo] || '';
           
           if (!mCode) return;
 
@@ -499,19 +770,25 @@
           const assignProjectStatus = (projKey, rawVal) => {
             const isEmpty = !rawVal || String(rawVal).trim() === '';
             if (isEmpty) {
-              if (isNewMaterial) newMaterials[mCode].projects[projKey] = 'na';
+              if (isNewMaterial || !(projKey in newMaterials[mCode].projects)) {
+                newMaterials[mCode].projects[projKey] = 'na';
+              }
             } else {
               newMaterials[mCode].projects[projKey] = parseStatus(rawVal);
             }
           };
 
-          assignProjectStatus('B1F整改', b1f);
-          assignProjectStatus('IWKA轉移', iwka);
-          assignProjectStatus('仿單格式化', leaf);
-          assignProjectStatus('處方藥電子仿單', qr);
-          assignProjectStatus('OTC變更', otc);
+          const extraProjectsObj = {};
+          projectConfigs.forEach(proj => {
+            const colIdx = projectColIdxMap[proj.name];
+            const rawVal = colIdx !== undefined ? row[colIdx] : '';
+            assignProjectStatus(proj.name, rawVal);
+            if (!proj.columnKey) {
+              extraProjectsObj[proj.name] = newMaterials[mCode].projects[proj.name] || 'na';
+            }
+          });
 
-          dbUpsertRows.push({
+          const dbRow = {
             composite_key: `${pCode}_${sCode}_${mCode}`,
             product_code_3: pCode,
             product_name: pName,
@@ -526,7 +803,13 @@
             status_qrcode: newMaterials[mCode].projects['處方藥電子仿單'] || 'na',
             status_otc: newMaterials[mCode].projects['OTC變更'] || 'na',
             memo: newMaterials[mCode].memo || ''
-          });
+          };
+
+          if (hasDynamicProjects) {
+            dbRow.extra_projects = extraProjectsObj;
+          }
+
+          dbUpsertRows.push(dbRow);
         });
 
         if (dbUpsertRows.length === 0) {
@@ -561,6 +844,7 @@
         }
       };
 
+      // 檔案上傳解碼 (支援 UTF-16LE / UTF-8 BOM / Big5)
       const handleFileUpload = (e) => {
         const file = e.target.files[0];
         if (!file) return;
@@ -582,6 +866,7 @@
         reader.readAsArrayBuffer(file);
       };
 
+      // 單筆異動同步至 Supabase
       const syncSingleChangeToSupabase = async (mId, fieldsToUpdate) => {
         if (!supabase) return;
         try {
@@ -593,6 +878,7 @@
         }
       };
 
+      // 修改預計完成日
       const handleDueDateChange = (pCode, sCode, mId, newDate) => {
         if (!isEditMode) return;
         const formattedDate = newDate ? newDate.replace(/-/g, '/') : '';
@@ -600,58 +886,72 @@
         syncSingleChangeToSupabase(mId, { due_date: formattedDate });
       };
 
+      // 修改備註
       const handleMemoChange = (pCode, sCode, mId, newMemo) => {
         if (!isEditMode) return;
         setMaterials(prev => ({ ...prev, [mId]: { ...prev[mId], memo: newMemo } }));
         syncSingleChangeToSupabase(mId, { memo: newMemo });
       };
 
-      const cycleStatus = (materialId, project) => {
+      // 循環切換專案狀態並紀錄操作日誌 (自動區分既有欄位與動態 extra_projects)
+      const cycleStatus = (materialId, projectName) => {
         if (!isEditMode) return;
-        const projectColumns = {
-          'B1F整改': 'status_b1f',
-          'IWKA轉移': 'status_iwka',
-          '仿單格式化': 'status_format',
-          '處方藥電子仿單': 'status_qrcode',
-          'OTC變更': 'status_otc'
-        };
+        const projConfig = projectConfigs.find(p => p.name === projectName);
 
         setMaterials(prev => {
-          const currentStatus = prev[materialId].projects[project] || 'pending';
+          const targetMat = prev[materialId];
+          if (!targetMat) return prev;
+
+          const currentStatus = targetMat.projects[projectName] || 'na';
           const currentIndex = STATUS_SEQUENCE.indexOf(currentStatus);
           const nextStatus = STATUS_SEQUENCE[(currentIndex + 1) % STATUS_SEQUENCE.length];
-          
-          syncSingleChangeToSupabase(materialId, { [projectColumns[project]]: nextStatus });
+
+          const updatedProjects = {
+            ...targetMat.projects,
+            [projectName]: nextStatus
+          };
+
+          if (projConfig && projConfig.columnKey) {
+            syncSingleChangeToSupabase(materialId, { [projConfig.columnKey]: nextStatus });
+          } else {
+            const extraPayload = {};
+            projectConfigs.forEach(p => {
+              if (!p.columnKey) {
+                extraPayload[p.name] = updatedProjects[p.name] || 'na';
+              }
+            });
+            syncSingleChangeToSupabase(materialId, { extra_projects: extraPayload });
+          }
 
           const timeStr = new Date().toLocaleTimeString('zh-TW', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
           const newLog = {
             id: Date.now() + Math.random(),
             time: timeStr,
-            matInfo: `${prev[materialId].name} (${materialId})`,
-            project: project,
+            matInfo: `${targetMat.name} (${materialId})`,
+            project: projectName,
             statusLabel: STATUS_CONFIG[nextStatus].label,
             color: STATUS_CONFIG[nextStatus].color
           };
 
           setRecentLogs(oldLogs => {
             const updatedLogs = [newLog, ...oldLogs].slice(0, 3);
-            localStorage.setItem('bom_recent_logs', JSON.stringify(updatedLogs));
+            try {
+              localStorage.setItem('bom_recent_logs', JSON.stringify(updatedLogs));
+            } catch {}
             return updatedLogs;
           });
 
           return {
             ...prev,
             [materialId]: {
-              ...prev[materialId],
-              projects: {
-                ...prev[materialId].projects,
-                [project]: nextStatus
-              }
+              ...targetMat,
+              projects: updatedProjects
             }
           };
         });
       };
 
+      // 點擊儀表板卡片篩選未發檔項目
       const handleProjectFilterClick = (projectName) => {
         if (activeProjectFilter === projectName) {
           setActiveProjectFilter(null);
@@ -701,6 +1001,7 @@
 
       const uniqueMaterials = useMemo(() => Object.values(materials), [materials]);
       
+      // 計算各料號是否跨規格/產品共用
       const sharedMaterialsMap = useMemo(() => {
         const counts = {};
         products.forEach(p => p.specs.forEach(s => s.materialIds.forEach(mId => {
@@ -712,31 +1013,43 @@
       const statuses = useMemo(() => {
         const s = {};
         Object.values(materials).forEach(mat => {
-          PROJECTS.forEach(proj => {
-            s[`${mat.id}_${proj}`] = mat.projects[proj] || 'pending';
+          projectConfigs.forEach(proj => {
+            s[`${mat.id}_${proj.name}`] = mat.projects[proj.name] || 'na';
           });
         });
         return s;
-      }, [materials]);
+      }, [materials, projectConfigs]);
 
+      // 計算動態專案進度儀表板統計數據
       const dashboardStats = useMemo(() => {
-        return PROJECTS.map(proj => {
+        return activeProjects.map(proj => {
           const mats = uniqueMaterials;
-          const active = mats.filter(m => (statuses[`${m.id}_${proj}`] || 'pending') !== 'na');
-          const done = active.filter(m => (statuses[`${m.id}_${proj}`]) === 'released');
-          const pendingCount = active.filter(m => (statuses[`${m.id}_${proj}`] || 'pending') === 'pending').length;
-          const revisingCount = active.filter(m => (statuses[`${m.id}_${proj}`]) === 'revising').length;
-          const signingCount = active.filter(m => (statuses[`${m.id}_${proj}`]) === 'signing').length;
+          const active = mats.filter(m => (statuses[`${m.id}_${proj.name}`] || 'na') !== 'na');
+          const done = active.filter(m => (statuses[`${m.id}_${proj.name}`]) === 'released');
+          const pendingCount = active.filter(m => (statuses[`${m.id}_${proj.name}`]) === 'pending').length;
+          const revisingCount = active.filter(m => (statuses[`${m.id}_${proj.name}`]) === 'revising').length;
+          const signingCount = active.filter(m => (statuses[`${m.id}_${proj.name}`]) === 'signing').length;
 
           return { 
-            name: proj, total: active.length, done: done.length, 
+            ...proj,
+            total: active.length, done: done.length, 
             pending: pendingCount, revising: revisingCount, signing: signingCount,
-            percentage: active.length ? Math.round((done.length / active.length) * 100) : 0,
-            ...PROJECT_CONFIG[proj] 
+            percentage: active.length ? Math.round((done.length / active.length) * 100) : 0
           };
         });
-      }, [statuses, uniqueMaterials]);
+      }, [statuses, uniqueMaterials, activeProjects]);
 
+      // 依專案數量自動決定最佳儀表板欄數
+      const dashboardGridCols = useMemo(() => {
+        const count = activeProjects.length;
+        if (count <= 3) return 'xl:grid-cols-3';
+        if (count === 4) return 'xl:grid-cols-4';
+        if (count === 5) return 'xl:grid-cols-5';
+        if (count === 6) return 'xl:grid-cols-3';
+        return 'xl:grid-cols-4';
+      }, [activeProjects.length]);
+
+      // 依專案篩選與關鍵字搜尋過濾資料
       const filteredData = useMemo(() => {
         let hydratedData = products.map(product => ({
           ...product,
@@ -772,8 +1085,8 @@
               const filteredMaterials = spec.materials.filter(mat => {
                 const basicMatch = mat.name.toLowerCase().includes(lowerTerm) || mat.id.toLowerCase().includes(lowerTerm);
                 const memoMatch = mat.memo && mat.memo.toLowerCase().includes(lowerTerm);
-                const statusMatch = PROJECTS.some(proj => {
-                  const statusKey = mat.projects[proj] || 'pending';
+                const statusMatch = activeProjects.some(proj => {
+                  const statusKey = mat.projects[proj.name] || 'na';
                   if (statusKey === 'na') return false; 
                   const statusLabel = STATUS_CONFIG[statusKey].label.toLowerCase();
                   if (searchForDone && statusKey === 'released') return true;
@@ -800,12 +1113,13 @@
         }
 
         return hydratedData;
-      }, [searchTerm, products, materials, activeProjectFilter]);
+      }, [searchTerm, products, materials, activeProjectFilter, activeProjects]);
 
       return (
-        <div className="min-h-screen bg-slate-50 p-8 font-sans pb-24 relative">
+        <div className="min-h-screen bg-slate-50 p-4 sm:p-8 font-sans pb-24 relative">
           <div className="max-w-7xl mx-auto space-y-6">
             
+            {/* 系統提示 Toast */}
             {toastMessage && (
               <div className={`fixed top-6 left-1/2 transform -translate-x-1/2 z-50 flex items-center px-6 py-3 rounded-full shadow-lg text-white font-medium transition-all duration-300 ${toastMessage.type === 'error' ? 'bg-red-500' : 'bg-slate-800'}`}>
                 {toastMessage.type === 'error' ? <i className="fa-solid fa-circle-exclamation mr-2"></i> : <i className="fa-solid fa-circle-check mr-2 text-emerald-400"></i>}
@@ -813,9 +1127,162 @@
               </div>
             )}
 
+            {/* 管理密碼解鎖視窗 */}
+            {showPasswordModal && (
+              <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                <form onSubmit={handleUnlockSubmit} className="bg-white p-6 rounded-2xl shadow-xl border border-slate-200 w-full max-w-sm space-y-5">
+                  <div className="flex justify-between items-center border-b pb-3">
+                    <h2 className="text-lg font-bold flex items-center text-slate-900">
+                      <i className="fa-solid fa-key mr-2 text-indigo-600"></i> 解鎖編輯模式
+                    </h2>
+                    <button type="button" onClick={() => { setShowPasswordModal(false); setPasswordInput(''); }} className="text-slate-400 hover:text-slate-600">
+                      <i className="fa-solid fa-xmark text-xl"></i>
+                    </button>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">請輸入管理密碼</label>
+                    <input
+                      type="password"
+                      autoFocus
+                      value={passwordInput}
+                      onChange={(e) => setPasswordInput(e.target.value)}
+                      placeholder="輸入管理密碼..."
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button type="button" onClick={() => { setShowPasswordModal(false); setPasswordInput(''); }} className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-sm font-semibold">
+                      取消
+                    </button>
+                    <button type="submit" className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold shadow-sm">
+                      確認解鎖
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* 動態專案管理視窗 */}
+            {showProjectModal && isEditMode && (
+              <div className="fixed inset-0 bg-slate-900/65 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+                <div className="bg-white p-6 rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl space-y-6 max-h-[90vh] overflow-y-auto">
+                  <div className="flex justify-between items-center border-b pb-4">
+                    <h2 className="text-xl font-bold flex items-center text-slate-900">
+                      <i className="fa-solid fa-sliders mr-2 text-indigo-600"></i> 管理整改專案
+                    </h2>
+                    <button onClick={() => setShowProjectModal(false)} className="text-slate-400 hover:text-slate-600">
+                      <i className="fa-solid fa-xmark text-xl"></i>
+                    </button>
+                  </div>
+
+                  {/* 新增專案表單 */}
+                  <form onSubmit={handleAddProject} className="p-4 bg-indigo-50/50 rounded-xl border border-indigo-100 space-y-4">
+                    <h3 className="font-semibold text-indigo-900 text-sm flex items-center">
+                      <i className="fa-solid fa-circle-plus mr-1.5 text-indigo-500"></i> 新增專案
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">專案名稱 <span className="text-red-500">*</span></label>
+                        <input
+                          type="text"
+                          placeholder="例：2026新廠區轉移"
+                          value={newProjForm.name}
+                          onChange={(e) => setNewProjForm({ ...newProjForm, name: e.target.value })}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-600 mb-1">預覽樣式</label>
+                        <div className="flex items-center space-x-2 bg-white px-3 py-1.5 rounded-lg border border-slate-200">
+                          <div className={`p-1.5 rounded-md ${COLOR_THEMES[newProjForm.themeIndex].lightBg}`}>
+                            <i className={`${newProjForm.icon} ${COLOR_THEMES[newProjForm.themeIndex].textColor}`}></i>
+                          </div>
+                          <span className="text-sm font-bold text-slate-700 truncate">{newProjForm.name.trim() || '新專案名稱預覽'}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1.5">選擇代表色</label>
+                      <div className="flex flex-wrap gap-2">
+                        {COLOR_THEMES.map((theme, idx) => (
+                          <button
+                            key={theme.label}
+                            type="button"
+                            onClick={() => setNewProjForm({ ...newProjForm, themeIndex: idx })}
+                            title={theme.label}
+                            className={`w-7 h-7 rounded-full ${theme.color} transition-transform flex items-center justify-center ${newProjForm.themeIndex === idx ? 'ring-2 ring-offset-2 ring-slate-700 scale-110' : 'opacity-80 hover:opacity-100'}`}
+                          >
+                            {newProjForm.themeIndex === idx && <i className="fa-solid fa-check text-white text-xs"></i>}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1.5">選擇圖示</label>
+                      <div className="flex flex-wrap gap-2">
+                        {ICON_OPTIONS.map(iconClass => (
+                          <button
+                            key={iconClass}
+                            type="button"
+                            onClick={() => setNewProjForm({ ...newProjForm, icon: iconClass })}
+                            className={`w-9 h-9 rounded-lg border flex items-center justify-center transition-colors ${newProjForm.icon === iconClass ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}`}
+                          >
+                            <i className={iconClass}></i>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end">
+                      <button type="submit" className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-bold shadow-sm transition-colors">
+                        <i className="fa-solid fa-plus mr-1.5"></i> 確認新增專案
+                      </button>
+                    </div>
+                  </form>
+
+                  {/* 既有專案清單 (可封存／恢復) */}
+                  <div className="space-y-2">
+                    <h3 className="font-semibold text-slate-700 text-sm">現有專案清單（共 {projectConfigs.length} 個）</h3>
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                      {projectConfigs.map(proj => (
+                        <div key={proj.name} className={`flex items-center justify-between px-4 py-3 ${proj.isActive ? 'bg-white' : 'bg-slate-50 opacity-75'}`}>
+                          <div className="flex items-center space-x-3">
+                            <div className={`p-2 rounded-lg ${proj.lightBg}`}>
+                              <i className={`${proj.icon} ${proj.textColor}`}></i>
+                            </div>
+                            <div>
+                              <div className="font-bold text-slate-800 text-sm flex items-center gap-2">
+                                {proj.name}
+                                {!proj.isActive && <span className="text-[10px] bg-slate-200 text-slate-600 px-2 py-0.5 rounded-full">已封存</span>}
+                                {proj.columnKey && <span className="text-[10px] bg-blue-50 text-blue-600 px-2 py-0.5 rounded-full border border-blue-100">原始專案</span>}
+                              </div>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleProjectActive(proj)}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${proj.isActive ? 'bg-slate-50 hover:bg-amber-50 text-slate-600 hover:text-amber-700 border-slate-200' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'}`}
+                          >
+                            {proj.isActive ? (
+                              <><i className="fa-solid fa-box-archive mr-1"></i> 封存隱藏</>
+                            ) : (
+                              <><i className="fa-solid fa-rotate-left mr-1"></i> 恢復顯示</>
+                            )}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 新增物料視窗 */}
             {showAddModal && isEditMode && (
               <div className="fixed inset-0 bg-slate-900/65 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                <div className="bg-white p-6 rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl space-y-6">
+                <div className="bg-white p-6 rounded-2xl shadow-xl border border-slate-200 w-full max-w-2xl space-y-6 max-h-[90vh] overflow-y-auto">
                   <div className="flex justify-between items-center border-b pb-4">
                     <h2 className="text-xl font-bold flex items-center text-slate-900">
                       <i className="fa-solid fa-square-plus mr-2 text-indigo-600"></i> 手動新增產品與物料
@@ -877,15 +1344,15 @@
                       <div className="pt-2">
                         <label className="block text-xs font-semibold text-slate-600 mb-2">參與的整改專案 (打勾將自動設為「待改版」)</label>
                         <div className="flex flex-wrap gap-3">
-                          {PROJECTS.map(proj => (
-                            <label key={proj} className="flex items-center space-x-2 cursor-pointer bg-white px-3 py-1.5 border border-slate-200 rounded-lg hover:bg-indigo-50 transition-colors">
+                          {activeProjects.map(proj => (
+                            <label key={proj.name} className="flex items-center space-x-2 cursor-pointer bg-white px-3 py-1.5 border border-slate-200 rounded-lg hover:bg-indigo-50 transition-colors">
                               <input 
                                 type="checkbox" 
                                 className="custom-checkbox w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500"
-                                checked={newItem.projects[proj]}
-                                onChange={(e) => setNewItem({...newItem, projects: {...newItem.projects, [proj]: e.target.checked}})}
+                                checked={!!newItem.projects[proj.name]}
+                                onChange={(e) => setNewItem({...newItem, projects: {...newItem.projects, [proj.name]: e.target.checked}})}
                               />
-                              <span className="text-sm font-medium text-slate-700">{proj}</span>
+                              <span className="text-sm font-medium text-slate-700">{proj.name}</span>
                             </label>
                           ))}
                         </div>
@@ -905,22 +1372,79 @@
               </div>
             )}
 
+            {/* Supabase 連線設定視窗 */}
             {showSettings && (
               <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                {/* ... (省略原本的設定視窗內容) ... */}
+                <div className="bg-white p-6 rounded-2xl shadow-xl border border-slate-200 w-full max-w-lg space-y-5">
+                  <div className="flex justify-between items-center border-b pb-3">
+                    <h2 className="text-lg font-bold flex items-center text-slate-900">
+                      <i className="fa-solid fa-database mr-2 text-indigo-600"></i> Supabase 雲端連線設定
+                    </h2>
+                    <button onClick={() => setShowSettings(false)} className="text-slate-400 hover:text-slate-600">
+                      <i className="fa-solid fa-xmark text-xl"></i>
+                    </button>
+                  </div>
+                  <div className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Supabase Project URL</label>
+                      <input
+                        type="text"
+                        value={supabaseUrl}
+                        onChange={(e) => setSupabaseUrl(e.target.value)}
+                        placeholder="https://xxxxx.supabase.co"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-600 mb-1">Supabase Anon Key</label>
+                      <input
+                        type="password"
+                        value={supabaseKey}
+                        onChange={(e) => setSupabaseKey(e.target.value)}
+                        placeholder="請輸入公開金鑰 (Publishable / Anon Key)"
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-4 border-t">
+                    <button
+                      onClick={clearConnectionSettings}
+                      className="px-4 py-2 text-red-600 hover:bg-red-50 rounded-lg text-sm font-semibold transition-colors"
+                    >
+                      <i className="fa-solid fa-trash-can mr-1.5"></i> 清除設定
+                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => setShowSettings(false)}
+                        className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-sm font-semibold"
+                      >
+                        取消
+                      </button>
+                      <button
+                        onClick={saveConnectionSettings}
+                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold shadow-sm"
+                      >
+                        儲存並同步
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
+            {/* 頂部導覽與操作列 */}
             <header className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
               <div className="flex-shrink-0">
-                <h1 className="text-2xl font-bold flex items-center text-slate-900">
-                  <i className="fa-solid fa-box mr-2 text-indigo-600 animate-pulse"></i>包材整改專案追蹤系統
+                <h1 className="text-2xl font-bold flex flex-wrap items-center text-slate-900 gap-2">
+                  <span>
+                    <i className="fa-solid fa-box mr-2 text-indigo-600 animate-pulse"></i>包材整改專案追蹤系統
+                  </span>
                   {isDbConnected ? (
-                    <span className="ml-3 text-xs font-bold bg-green-100 text-green-700 px-2.5 py-1 rounded-full border border-green-200 flex items-center">
+                    <span className="text-xs font-bold bg-green-100 text-green-700 px-2.5 py-1 rounded-full border border-green-200 flex items-center">
                       <i className="fa-solid fa-database mr-1"></i> 雲端資料同步中
                     </span>
                   ) : (
-                    <span className="ml-3 text-xs font-bold bg-amber-100 text-amber-700 px-2.5 py-1 rounded-full border border-amber-200">
+                    <span className="text-xs font-bold bg-amber-100 text-amber-700 px-2.5 py-1 rounded-full border border-amber-200">
                       離線模式 (請點擊連線設定)
                     </span>
                   )}
@@ -936,15 +1460,7 @@
                   </button>
                 ) : (
                   <button 
-                    onClick={() => {
-                      const pwd = prompt("請輸入管理密碼解鎖編輯模式：");
-                      if (pwd === "admin") {
-                        setIsEditMode(true);
-                        showToast("已進入編輯模式");
-                      } else if (pwd !== null) {
-                        alert("密碼錯誤，僅能維持檢視模式");
-                      }
-                    }} 
+                    onClick={() => setShowPasswordModal(true)} 
                     className="bg-slate-100 hover:bg-slate-200 text-slate-600 border border-slate-200 px-4 py-2 rounded-lg text-sm font-bold flex items-center shadow-sm transition-colors whitespace-nowrap"
                   >
                     <i className="fa-solid fa-lock mr-1.5"></i>
@@ -971,12 +1487,15 @@
                   />
                   <i className="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-400"></i>
                 </div>
-                <div className="flex gap-2 w-full md:w-auto">
+                <div className="flex flex-wrap gap-2 w-full md:w-auto">
                   <button onClick={() => setShowSettings(true)} className="flex items-center px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-sm font-medium border border-slate-300 whitespace-nowrap">
                     <i className="fa-solid fa-database mr-1.5"></i> 連線設定
                   </button>
                   {isEditMode && (
                     <>
+                      <button onClick={() => setShowProjectModal(true)} className="flex items-center px-4 py-2 bg-violet-600 text-white rounded-lg text-sm font-medium hover:bg-violet-700 whitespace-nowrap shadow-sm">
+                        <i className="fa-solid fa-sliders mr-1.5"></i> 管理專案
+                      </button>
                       <button onClick={() => { setNewItem(DEFAULT_NEW_ITEM); setShowAddModal(true); }} className="flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 whitespace-nowrap shadow-sm">
                         <i className="fa-solid fa-plus mr-1.5"></i> 新增物料
                       </button>
@@ -993,6 +1512,7 @@
               </div>
             </header>
 
+            {/* 同步載入中橫幅 */}
             {isLoading && (
               <div className="w-full bg-indigo-50 border border-indigo-100 p-4 rounded-xl flex items-center justify-center text-indigo-700 text-sm font-semibold space-x-2 animate-pulse">
                 <i className="fa-solid fa-database mr-1.5 animate-bounce"></i>
@@ -1000,7 +1520,8 @@
               </div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+            {/* 動態專案進度儀表板 */}
+            <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 ${dashboardGridCols} gap-4`}>
               {dashboardStats.map(s => (
                 <div 
                   key={s.name} 
@@ -1044,6 +1565,7 @@
               ))}
             </div>
 
+            {/* 最近狀態更改紀錄 */}
             <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
               <h3 className="font-bold text-slate-700 text-sm mb-3 flex items-center">
                 <i className="fa-solid fa-clock-rotate-left mr-2 text-indigo-500"></i> 最近狀態更改紀錄
@@ -1073,6 +1595,7 @@
               )}
             </div>
 
+            {/* 產品 -> 規格 -> 物料階層列表 */}
             <div className="space-y-4">
               {filteredData.length === 0 ? (
                 <div className="text-center py-12 bg-white rounded-2xl border border-slate-200">
@@ -1109,7 +1632,7 @@
                                       <th className="px-4 py-3 font-semibold min-w-[140px] sticky left-0 bg-slate-50 z-10 border-r border-slate-200 shadow-[1px_0_0_0_#e2e8f0]">標示材料</th>
                                       <th className="px-4 py-3 font-semibold min-w-[120px]">料號</th>
                                       <th className="px-4 py-3 font-semibold min-w-[110px]"><i className="fa-regular fa-calendar text-slate-400 mr-1"></i>預計完成日</th>
-                                      {PROJECTS.map(proj => <th key={proj} className="px-4 py-3 font-semibold text-center min-w-[120px]">{proj}</th>)}
+                                      {activeProjects.map(proj => <th key={proj.name} className="px-4 py-3 font-semibold text-center min-w-[120px]">{proj.name}</th>)}
                                       <th className="px-4 py-3 font-semibold min-w-[100px] text-center"><i className="fa-solid fa-link text-slate-400 mr-1"></i>共用物料</th>
                                       <th className="px-4 py-3 font-semibold min-w-[150px]"><i className="fa-regular fa-message text-slate-400 mr-1"></i>備註</th>
                                     </tr>
@@ -1133,13 +1656,13 @@
                                               <span className="px-2 py-1">{mat.dueDate || '-'}</span>
                                             )}
                                           </td>
-                                          {PROJECTS.map(proj => {
-                                            const status = statuses[`${mat.id}_${proj}`] || 'pending';
+                                          {activeProjects.map(proj => {
+                                            const status = statuses[`${mat.id}_${proj.name}`] || 'na';
                                             const statusInfo = STATUS_CONFIG[status];
                                             return (
-                                              <td key={proj} className="px-4 py-3 text-center">
+                                              <td key={proj.name} className="px-4 py-3 text-center">
                                                 <button
-                                                  onClick={() => cycleStatus(mat.id, proj)}
+                                                  onClick={() => cycleStatus(mat.id, proj.name)}
                                                   disabled={!isEditMode}
                                                   className={`inline-flex items-center justify-center w-full px-2 py-1.5 rounded-md text-xs font-medium border transition-colors ${statusInfo.color} ${isEditMode ? statusInfo.activeColor : 'cursor-default opacity-90'}`}
                                                 >
