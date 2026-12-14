@@ -85,6 +85,15 @@
 
     const STATUS_SEQUENCE = ['na', 'pending', 'revising', 'signing', 'released'];
 
+    // 狀態篩選模式顯示名稱對照
+    const STATUS_FILTER_LABELS = {
+      'unreleased': '未發檔',
+      'pending': '待改版',
+      'revising': '改版中',
+      'signing': '會簽中',
+      'released': '已發檔'
+    };
+
     // ==========================================
     // 預設您的 Supabase 連線資訊 (使用者打開即用)
     // ==========================================
@@ -132,6 +141,7 @@
 
       // 篩選、編輯模式與介面狀態
       const [activeProjectFilter, setActiveProjectFilter] = useState(null);
+      const [activeStatusFilter, setActiveStatusFilter] = useState(null);
       const [isEditMode, setIsEditMode] = useState(false);
       const [showPasswordModal, setShowPasswordModal] = useState(false);
       const [passwordInput, setPasswordInput] = useState('');
@@ -282,7 +292,6 @@
                   ? (row[proj.columnKey] || 'na')
                   : (rowExtra[proj.name] || 'na');
               });
-              // 保留 extra_projects 中可能存在的其他歷史鍵值
               Object.keys(rowExtra).forEach(k => {
                 if (!(k in projStatusMap)) projStatusMap[k] = rowExtra[k] || 'na';
               });
@@ -402,6 +411,7 @@
         setProjectConfigs(prev => prev.map(p => p.name === proj.name ? { ...p, isActive: nextActive } : p));
         if (!nextActive && activeProjectFilter === proj.name) {
           setActiveProjectFilter(null);
+          setActiveStatusFilter(null);
         }
         showToast(nextActive ? `已恢復顯示專案「${proj.name}」` : `已封存隱藏專案「${proj.name}」`);
       };
@@ -496,7 +506,6 @@
           return;
         }
 
-        // 組合既有欄位與動態 extra_projects JSONB 欄位
         const projStatusMap = {};
         const extraProjectsObj = {};
         const legacyCols = {
@@ -530,7 +539,6 @@
           memo: newItem.memo.trim() || ''
         };
 
-        // 僅在有動態專案時寫入 extra_projects，相容尚未升級 SQL 的環境
         if (Object.keys(extraProjectsObj).length > 0) {
           dbRow.extra_projects = extraProjectsObj;
         }
@@ -673,7 +681,6 @@
         const idxDueDate = findColIdx(['預計完成日', '完成日'], 6);
         const idxMemo = findColIdx(['備註'], headerCols.length - 1 >= 12 ? headerCols.length - 1 : 12);
 
-        // 建立每個專案對應的 CSV 欄位索引 (優先以標題名稱比對)
         const legacyFallbackIdx = {
           'B1F整改': 7,
           'IWKA轉移': 8,
@@ -951,39 +958,83 @@
         });
       };
 
-      // 點擊儀表板卡片篩選未發檔項目
-      const handleProjectFilterClick = (projectName) => {
-        if (activeProjectFilter === projectName) {
-          setActiveProjectFilter(null);
+      // 判斷單一狀態是否符合篩選條件
+      const isStatusMatched = (status, statusMode) => {
+        if (!statusMode) return true;
+        if (statusMode === 'unreleased') return status && status !== 'na' && status !== 'released';
+        return status === statusMode;
+      };
+
+      // 判斷單一物料是否符合「專案 + 狀態」篩選條件
+      const matchesProjectAndStatus = (mat, projFilter, statusMode) => {
+        if (!projFilter && !statusMode) return true;
+        if (projFilter) {
+          return isStatusMatched(mat.projects[projFilter], statusMode || 'unreleased');
+        }
+        return activeProjects.some(p => isStatusMatched(mat.projects[p.name], statusMode));
+      };
+
+      // 依目前篩選條件自動展開符合的產品與規格
+      const expandMatchingItems = (projFilter, statusMode) => {
+        if (!projFilter && !statusMode) {
           setExpandedProducts([]);
           setExpandedSpecs([]);
+          return;
+        }
+        const productsToExpand = [];
+        const specsToExpand = [];
+
+        products.forEach(p => {
+          let pHasMatch = false;
+          p.specs.forEach(s => {
+            let sHasMatch = false;
+            s.materialIds.forEach(mId => {
+              const mat = materials[mId];
+              if (mat && matchesProjectAndStatus(mat, projFilter, statusMode)) {
+                sHasMatch = true;
+                pHasMatch = true;
+              }
+            });
+            if (sHasMatch) specsToExpand.push(s.code);
+          });
+          if (pHasMatch) productsToExpand.push(p.code);
+        });
+
+        setExpandedProducts(productsToExpand);
+        setExpandedSpecs(specsToExpand);
+      };
+
+      // 清除所有專案與狀態篩選
+      const clearAllFilters = () => {
+        setActiveProjectFilter(null);
+        setActiveStatusFilter(null);
+        setExpandedProducts([]);
+        setExpandedSpecs([]);
+      };
+
+      // 點擊儀表板卡片或卡片內狀態格進行篩選 (預設為未發檔，可指定已發檔等狀態)
+      const handleProjectFilterClick = (projectName, statusMode = 'unreleased') => {
+        if (activeProjectFilter === projectName && activeStatusFilter === statusMode) {
+          clearAllFilters();
         } else {
           setActiveProjectFilter(projectName);
-          const productsToExpand = [];
-          const specsToExpand = [];
-
-          products.forEach(p => {
-            let pHasMatch = false;
-            p.specs.forEach(s => {
-              let sHasMatch = false;
-              s.materialIds.forEach(mId => {
-                const mat = materials[mId];
-                if (mat) {
-                  const status = mat.projects[projectName];
-                  if (status && status !== 'na' && status !== 'released') {
-                    sHasMatch = true;
-                    pHasMatch = true;
-                  }
-                }
-              });
-              if (sHasMatch) specsToExpand.push(s.code);
-            });
-            if (pHasMatch) productsToExpand.push(p.code);
-          });
-
-          setExpandedProducts(productsToExpand);
-          setExpandedSpecs(specsToExpand);
+          setActiveStatusFilter(statusMode);
+          expandMatchingItems(projectName, statusMode);
         }
+      };
+
+      // 點擊狀態快速篩選列 (可搭配已選專案，或獨立查詢全系統)
+      const handleStatusBarClick = (statusMode) => {
+        if (statusMode === null) {
+          clearAllFilters();
+          return;
+        }
+        if (!activeProjectFilter && activeStatusFilter === statusMode) {
+          clearAllFilters();
+          return;
+        }
+        setActiveStatusFilter(statusMode);
+        expandMatchingItems(activeProjectFilter, statusMode);
       };
 
       const formatDateForInput = (dateStr) => {
@@ -1049,7 +1100,17 @@
         return 'xl:grid-cols-4';
       }, [activeProjects.length]);
 
-      // 依專案篩選與關鍵字搜尋過濾資料
+      // 計算狀態快速篩選列的各狀態物料數 (會隨已選專案動態連動)
+      const statusBarCounts = useMemo(() => {
+        const modes = ['unreleased', 'pending', 'revising', 'signing', 'released'];
+        const counts = { all: uniqueMaterials.length };
+        modes.forEach(mode => {
+          counts[mode] = uniqueMaterials.filter(mat => matchesProjectAndStatus(mat, activeProjectFilter, mode)).length;
+        });
+        return counts;
+      }, [uniqueMaterials, activeProjectFilter, activeProjects]);
+
+      // 依專案篩選、狀態篩選與關鍵字搜尋過濾資料
       const filteredData = useMemo(() => {
         let hydratedData = products.map(product => ({
           ...product,
@@ -1059,13 +1120,12 @@
           }))
         }));
         
-        if (activeProjectFilter) {
+        if (activeProjectFilter || activeStatusFilter) {
           hydratedData = hydratedData.map(product => {
             const filteredSpecs = product.specs.map(spec => {
-              const filteredMaterials = spec.materials.filter(mat => {
-                const status = mat.projects[activeProjectFilter];
-                return status && status !== 'na' && status !== 'released';
-              });
+              const filteredMaterials = spec.materials.filter(mat =>
+                matchesProjectAndStatus(mat, activeProjectFilter, activeStatusFilter)
+              );
               return { ...spec, materials: filteredMaterials };
             }).filter(spec => spec.materials.length > 0);
             return { ...product, specs: filteredSpecs };
@@ -1113,7 +1173,7 @@
         }
 
         return hydratedData;
-      }, [searchTerm, products, materials, activeProjectFilter, activeProjects]);
+      }, [searchTerm, products, materials, activeProjectFilter, activeStatusFilter, activeProjects]);
 
       return (
         <div className="min-h-screen bg-slate-50 p-4 sm:p-8 font-sans pb-24 relative">
@@ -1185,7 +1245,7 @@
                         <label className="block text-xs font-semibold text-slate-600 mb-1">專案名稱 <span className="text-red-500">*</span></label>
                         <input
                           type="text"
-                          placeholder="例：2026新廠區轉移"
+                          placeholder="例：IWK轉C棟"
                           value={newProjForm.name}
                           onChange={(e) => setNewProjForm({ ...newProjForm, name: e.target.value })}
                           className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -1468,15 +1528,16 @@
                   </button>
                 )}
 
-                {activeProjectFilter && (
-                  <span className="bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-2 rounded-lg text-sm font-bold flex items-center shadow-sm whitespace-nowrap">
+                {(activeProjectFilter || activeStatusFilter) && (
+                  <span className={`border px-3 py-2 rounded-lg text-sm font-bold flex items-center shadow-sm whitespace-nowrap ${activeStatusFilter === 'released' ? 'bg-green-100 text-green-700 border-green-200' : 'bg-indigo-100 text-indigo-700 border-indigo-200'}`}>
                     <i className="fa-solid fa-filter mr-1.5"></i>
-                    篩選: {activeProjectFilter} (未發檔)
-                    <button onClick={(e) => { e.stopPropagation(); setActiveProjectFilter(null); setExpandedProducts([]); setExpandedSpecs([]); }} className="ml-2 hover:text-indigo-900 focus:outline-none">
+                    篩選: {activeProjectFilter || '全部專案'} ({STATUS_FILTER_LABELS[activeStatusFilter] || '未發檔'})
+                    <button onClick={(e) => { e.stopPropagation(); clearAllFilters(); }} className="ml-2 hover:opacity-75 focus:outline-none">
                       <i className="fa-solid fa-xmark text-lg"></i>
                     </button>
                   </span>
                 )}
+
                 <div className="relative w-full md:w-64">
                   <input 
                     type="text" 
@@ -1487,6 +1548,7 @@
                   />
                   <i className="fa-solid fa-magnifying-glass absolute left-3 top-3 text-slate-400"></i>
                 </div>
+
                 <div className="flex flex-wrap gap-2 w-full md:w-auto">
                   <button onClick={() => setShowSettings(true)} className="flex items-center px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-sm font-medium border border-slate-300 whitespace-nowrap">
                     <i className="fa-solid fa-database mr-1.5"></i> 連線設定
@@ -1512,7 +1574,7 @@
               </div>
             </header>
 
-            {/* 同步載入中橫幅 */}
+            {/* 同步中提示 */}
             {isLoading && (
               <div className="w-full bg-indigo-50 border border-indigo-100 p-4 rounded-xl flex items-center justify-center text-indigo-700 text-sm font-semibold space-x-2 animate-pulse">
                 <i className="fa-solid fa-database mr-1.5 animate-bounce"></i>
@@ -1520,12 +1582,12 @@
               </div>
             )}
 
-            {/* 動態專案進度儀表板 */}
+            {/* 動態專案進度儀表板卡片 */}
             <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 ${dashboardGridCols} gap-4`}>
               {dashboardStats.map(s => (
                 <div 
                   key={s.name} 
-                  onClick={() => handleProjectFilterClick(s.name)}
+                  onClick={() => handleProjectFilterClick(s.name, 'unreleased')}
                   className={`bg-white p-4 rounded-xl shadow-sm border transition-all cursor-pointer hover:shadow-md flex flex-col justify-between ${activeProjectFilter === s.name ? 'border-indigo-500 ring-2 ring-indigo-100 transform -translate-y-1' : 'border-slate-200 hover:border-indigo-300 hover:-translate-y-0.5'}`}
                 >
                   <div>
@@ -1547,22 +1609,108 @@
                     </div>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-3 gap-1 border-t border-slate-100 pt-3">
-                    <div className="flex flex-col items-center justify-center p-1 rounded bg-yellow-50/50 hover:bg-yellow-50 transition-colors" title="待改版">
+                  <div className="mt-4 grid grid-cols-4 gap-1 border-t border-slate-100 pt-3">
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleProjectFilterClick(s.name, 'pending'); }}
+                      className={`flex flex-col items-center justify-center p-1 rounded transition-colors ${activeProjectFilter === s.name && activeStatusFilter === 'pending' ? 'bg-yellow-100 ring-1 ring-yellow-400' : 'bg-yellow-50/50 hover:bg-yellow-100/70'}`}
+                      title={`查詢 ${s.name} 待改版項目`}
+                    >
                       <span className="text-[10px] text-yellow-600 mb-0.5">待改版</span>
                       <span className="text-xs font-bold text-yellow-700">{s.pending}</span>
-                    </div>
-                    <div className="flex flex-col items-center justify-center p-1 rounded bg-blue-50/50 hover:bg-blue-50 transition-colors" title="改版中">
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleProjectFilterClick(s.name, 'revising'); }}
+                      className={`flex flex-col items-center justify-center p-1 rounded transition-colors ${activeProjectFilter === s.name && activeStatusFilter === 'revising' ? 'bg-blue-100 ring-1 ring-blue-400' : 'bg-blue-50/50 hover:bg-blue-100/70'}`}
+                      title={`查詢 ${s.name} 改版中項目`}
+                    >
                       <span className="text-[10px] text-blue-600 mb-0.5">改版中</span>
                       <span className="text-xs font-bold text-blue-700">{s.revising}</span>
-                    </div>
-                    <div className="flex flex-col items-center justify-center p-1 rounded bg-indigo-50/50 hover:bg-indigo-50 transition-colors" title="會簽中">
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleProjectFilterClick(s.name, 'signing'); }}
+                      className={`flex flex-col items-center justify-center p-1 rounded transition-colors ${activeProjectFilter === s.name && activeStatusFilter === 'signing' ? 'bg-indigo-100 ring-1 ring-indigo-400' : 'bg-indigo-50/50 hover:bg-indigo-100/70'}`}
+                      title={`查詢 ${s.name} 會簽中項目`}
+                    >
                       <span className="text-[10px] text-indigo-600 mb-0.5">會簽中</span>
                       <span className="text-xs font-bold text-indigo-700">{s.signing}</span>
-                    </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleProjectFilterClick(s.name, 'released'); }}
+                      className={`flex flex-col items-center justify-center p-1 rounded transition-colors ${activeProjectFilter === s.name && activeStatusFilter === 'released' ? 'bg-green-100 ring-1 ring-green-500' : 'bg-green-50/60 hover:bg-green-100/80'}`}
+                      title={`查詢 ${s.name} 已發檔項目`}
+                    >
+                      <span className="text-[10px] text-green-600 mb-0.5">已發檔</span>
+                      <span className="text-xs font-bold text-green-700">{s.done}</span>
+                    </button>
                   </div>
                 </div>
               ))}
+            </div>
+
+            {/* 狀態快速篩選列 */}
+            <div className="bg-white px-4 py-3 rounded-xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-500 mr-1 flex items-center">
+                  <i className="fa-solid fa-list-check mr-1.5 text-indigo-500"></i>
+                  狀態篩選{activeProjectFilter ? `（${activeProjectFilter}）` : ''}：
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleStatusBarClick(null)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${!activeProjectFilter && !activeStatusFilter ? 'bg-slate-800 text-white border-slate-800 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+                >
+                  全部 ({statusBarCounts.all})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStatusBarClick('unreleased')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${activeStatusFilter === 'unreleased' ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-indigo-50/60 text-indigo-700 border-indigo-200 hover:bg-indigo-100'}`}
+                >
+                  未發檔 ({statusBarCounts.unreleased})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStatusBarClick('pending')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${activeStatusFilter === 'pending' ? 'bg-yellow-500 text-white border-yellow-500 shadow-sm' : 'bg-yellow-50 text-yellow-700 border-yellow-200 hover:bg-yellow-100'}`}
+                >
+                  待改版 ({statusBarCounts.pending})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStatusBarClick('revising')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${activeStatusFilter === 'revising' ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'}`}
+                >
+                  改版中 ({statusBarCounts.revising})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStatusBarClick('signing')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${activeStatusFilter === 'signing' ? 'bg-violet-600 text-white border-violet-600 shadow-sm' : 'bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100'}`}
+                >
+                  會簽中 ({statusBarCounts.signing})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleStatusBarClick('released')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors flex items-center ${activeStatusFilter === 'released' ? 'bg-green-600 text-white border-green-600 shadow-sm' : 'bg-green-50 text-green-700 border-green-200 hover:bg-green-100'}`}
+                >
+                  <i className="fa-solid fa-circle-check mr-1.5"></i>
+                  已發檔 ({statusBarCounts.released})
+                </button>
+              </div>
+              {(activeProjectFilter || activeStatusFilter) && (
+                <button
+                  type="button"
+                  onClick={clearAllFilters}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 flex items-center px-2 py-1 rounded hover:bg-slate-100 transition-colors"
+                >
+                  <i className="fa-solid fa-rotate-left mr-1"></i> 重置篩選
+                </button>
+              )}
             </div>
 
             {/* 最近狀態更改紀錄 */}
@@ -1601,7 +1749,7 @@
                 <div className="text-center py-12 bg-white rounded-2xl border border-slate-200">
                   <i className="fa-solid fa-file-lines text-5xl text-slate-300 mx-auto mb-3 block"></i>
                   <p className="text-slate-500">
-                    {searchTerm || activeProjectFilter ? '找不到符合篩選條件的資料' : '目前沒有任何資料，請點擊上方「連線設定」或匯入報表'}
+                    {searchTerm || activeProjectFilter || activeStatusFilter ? '找不到符合篩選條件的資料' : '目前沒有任何資料，請點擊上方「連線設定」或匯入報表'}
                   </p>
                 </div>
               ) : (
