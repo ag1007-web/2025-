@@ -87,6 +87,7 @@
 
     // 狀態篩選模式顯示名稱對照
     const STATUS_FILTER_LABELS = {
+      'active': '所有物料',
       'unreleased': '未發檔',
       'pending': '待改版',
       'revising': '改版中',
@@ -961,6 +962,7 @@
       // 判斷單一狀態是否符合篩選條件
       const isStatusMatched = (status, statusMode) => {
         if (!statusMode) return true;
+        if (statusMode === 'active') return status && status !== 'na';
         if (statusMode === 'unreleased') return status && status !== 'na' && status !== 'released';
         return status === statusMode;
       };
@@ -1102,7 +1104,7 @@
 
       // 計算狀態快速篩選列的各狀態物料數 (會隨已選專案動態連動)
       const statusBarCounts = useMemo(() => {
-        const modes = ['unreleased', 'pending', 'revising', 'signing', 'released'];
+        const modes = ['active', 'unreleased', 'pending', 'revising', 'signing', 'released'];
         const counts = { all: uniqueMaterials.length };
         modes.forEach(mode => {
           counts[mode] = uniqueMaterials.filter(mat => matchesProjectAndStatus(mat, activeProjectFilter, mode)).length;
@@ -1603,10 +1605,20 @@
                     <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mb-2">
                       <div className={`h-2 ${s.color} transition-all duration-700 ease-out`} style={{ width: `${s.percentage}%` }}></div>
                     </div>
-                    <div className="text-xs font-medium text-slate-500 flex justify-between">
-                      <span>任務完成數</span>
-                      <span className="text-slate-700">{s.done} <span className="text-slate-400 mx-0.5">/</span> {s.total}</span>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); handleProjectFilterClick(s.name, 'active'); }}
+                      title={`篩選「${s.name}」的所有物料（含未發檔與已發檔）`}
+                      className={`w-full text-xs font-medium flex items-center justify-between px-2 py-1 rounded-md transition-colors ${activeProjectFilter === s.name && activeStatusFilter === 'active' ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100 hover:text-slate-800'}`}
+                    >
+                      <span className="flex items-center">
+                        <i className="fa-solid fa-layer-group mr-1.5 opacity-75"></i>
+                        所有物料
+                      </span>
+                      <span className={activeProjectFilter === s.name && activeStatusFilter === 'active' ? 'text-white font-bold' : 'text-slate-700 font-semibold'}>
+                        {s.done} <span className="opacity-50 mx-0.5">/</span> {s.total}
+                      </span>
+                    </button>
                   </div>
 
                   <div className="mt-4 grid grid-cols-4 gap-1 border-t border-slate-100 pt-3">
@@ -1658,13 +1670,24 @@
                   <i className="fa-solid fa-list-check mr-1.5 text-indigo-500"></i>
                   狀態篩選{activeProjectFilter ? `（${activeProjectFilter}）` : ''}：
                 </span>
-                <button
-                  type="button"
-                  onClick={() => handleStatusBarClick(null)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${!activeProjectFilter && !activeStatusFilter ? 'bg-slate-800 text-white border-slate-800 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
-                >
-                  全部 ({statusBarCounts.all})
-                </button>
+                {activeProjectFilter ? (
+                  <button
+                    type="button"
+                    onClick={() => handleStatusBarClick('active')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors flex items-center ${activeStatusFilter === 'active' ? 'bg-slate-800 text-white border-slate-800 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'}`}
+                  >
+                    <i className="fa-solid fa-layer-group mr-1.5"></i>
+                    專案所有物料 ({statusBarCounts.active})
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleStatusBarClick(null)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${!activeProjectFilter && !activeStatusFilter ? 'bg-slate-800 text-white border-slate-800 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'}`}
+                  >
+                    全部 ({statusBarCounts.all})
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => handleStatusBarClick('unreleased')}
